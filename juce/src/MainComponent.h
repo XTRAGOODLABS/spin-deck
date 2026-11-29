@@ -4,6 +4,7 @@
 
 #include "audio/FourDeckMixer.h"
 #include "control/MixxxController.h"
+#include "control/MidiLearn.h"
 #include "control/T7Midi.h"
 #include "CrateViews.h"
 
@@ -39,6 +40,7 @@ class DeckPanel final : public juce::Component, public juce::DragAndDropTarget,
     std::function<void(std::size_t deck, crate::MarkLabel::Kind, int index)> onEditMarker;
     void setSelectedLabel(std::optional<std::pair<crate::MarkLabel::Kind, int>> label);
     void addMarker(bool branch);
+    void addLearnTargets(std::vector<LearnTarget>&);
     void paintWaveLane(juce::Graphics&, juce::Rectangle<int>) const;
     void paint(juce::Graphics& graphics) override;
     void resized() override;
@@ -201,6 +203,32 @@ class CueMarkerPanel final : public juce::Component, private juce::ListBoxModel 
     juce::Label hint;
 };
 
+// Learn mode: covers the window, outlines every control that can be linked, and lets the person click one.
+class LearnOverlay final : public juce::Component {
+  public:
+    LearnOverlay();
+    std::function<std::vector<LearnTarget>()> getTargets;
+    std::function<void(const LearnTarget&)> onPick;
+    std::function<void()> onDone, onShowLinks;
+    void setMessage(const juce::String& text, juce::Colour colour, const juce::Component* chosen);
+    void setLinkCount(int count);
+    void paint(juce::Graphics&) override;
+    void resized() override;
+    void mouseMove(const juce::MouseEvent&) override;
+    void mouseDown(const juce::MouseEvent&) override;
+    void mouseExit(const juce::MouseEvent&) override;
+
+  private:
+    std::optional<LearnTarget> targetAt(juce::Point<int>) const;
+    juce::Rectangle<int> areaOf(const juce::Component&) const;
+    juce::Rectangle<int> bar;
+    juce::String message;
+    juce::Colour messageColour;
+    const juce::Component* hovered = nullptr;
+    const juce::Component* picked = nullptr;
+    juce::TextButton done{"DONE"}, linksButton{"LINKS"};
+};
+
 class StemQueueWindow;
 
 class MainComponent final : public juce::AudioAppComponent, public juce::DragAndDropContainer,
@@ -307,6 +335,12 @@ class MainComponent final : public juce::AudioAppComponent, public juce::DragAnd
 
     // Other controllers, driven by the same Mixxx mappings the original Spin Deck used.
     std::unique_ptr<mixxx::ControlSurface> controlSurface;
+    std::unique_ptr<MidiLearn> midiLearn;
+    LearnOverlay learnOverlay;
+    std::vector<LearnTarget> learnTargets();
+    void startLearn();
+    void endLearn();
+    void showLearnedLinks(juce::Component* target);
     std::vector<std::unique_ptr<mixxx::MixxxController>> controllers;
     int controllerScanTicks = 0;
     juce::StringArray lastMidiDevices, controllerFailures;

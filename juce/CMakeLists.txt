@@ -65,6 +65,7 @@ add_library(spindeck_audio STATIC
     src/control/MixxxControls.cpp
     src/control/MixxxMapping.cpp
     src/control/MixxxController.cpp
+    src/control/MidiLearn.cpp
     src/audio/TimecodeInput.cpp
 )
 

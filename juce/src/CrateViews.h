@@ -3,6 +3,7 @@
 #include <JuceHeader.h>
 #include <atomic>
 #include "audio/FourDeckMixer.h"
+#include "control/MidiLearn.h"
 #include "CrateLibraryStore.h"
 #include "GoodMixxHistory.h"
 
@@ -113,6 +114,7 @@ void paintMarkerStrip(juce::Graphics&, juce::Rectangle<int> strip, const std::ve
 class CrateMixer final : public juce::Component {
   public:
     explicit CrateMixer(FourDeckMixer&);
+    void addLearnTargets(std::vector<LearnTarget>&);
     void setDeckCount(int);
     void refresh();
     void paint(juce::Graphics&) override;
@@ -138,6 +140,7 @@ class CrateMixer final : public juce::Component {
 class CrateEcho final : public juce::Component {
   public:
     explicit CrateEcho(FourDeckMixer&);
+    void addLearnTargets(std::vector<LearnTarget>&);
     void setDeckCount(int);
     // The free space after a deck's FX ON button (empty with four decks).
     juce::Rectangle<int> spareArea(std::size_t deck) const { return deck < spare.size() ? spare[deck] : juce::Rectangle<int>{}; }

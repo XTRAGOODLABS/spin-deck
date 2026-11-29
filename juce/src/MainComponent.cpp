@@ -543,6 +543,42 @@ void DeckPanel::mouseUp(const juce::MouseEvent& event) {
     repaint();
 }
 
+void DeckPanel::addLearnTargets(std::vector<LearnTarget>& targets) {
+    const juce::String channel = "[Channel" + juce::String(static_cast<int>(deckIndex + 1)) + "]";
+    const juce::String deck = "Deck " + juce::String(static_cast<int>(deckIndex + 1)) + " ";
+    const auto add = [&](juce::Component& c, const juce::String& group, const juce::String& key, const juce::String& name) {
+        targets.push_back({&c, group, key, deck + name});
+    };
+    add(play, channel, "play", "PLAY");
+    add(cueButton, channel, "cue_default", "CUE");
+    add(sync, channel, "sync_enabled", "SYNC");
+    add(leader, channel, "sync_leader", "LEADER");
+    add(keyLock, channel, "keylock", "KEY LOCK");
+    add(quantize, channel, "quantize", "QUANT");
+    add(loop, channel, "beatloop_activate", "LOOP");
+    add(loopIn, channel, "loop_in", "LOOP IN");
+    add(loopOut, channel, "loop_out", "LOOP OUT");
+    add(roll, channel, "beatlooproll_activate", "ROLL");
+    add(jumpBack, channel, "beatjump_backward", "JUMP BACK");
+    add(jumpForward, channel, "beatjump_forward", "JUMP FORWARD");
+    add(restart, channel, "start", "BACK TO START");
+    add(load, channel, "LoadSelectedTrack", "LOAD");
+    add(pitch, channel, "rate", "TEMPO");
+    add(gain, channel, "pregain", "GAIN");
+    for (std::size_t i = 0; i < cues.size(); ++i) {
+        add(cues[i], channel, "hotcue_" + juce::String(static_cast<int>(i + 1)) + "_activate",
+                "HOT CUE " + juce::String(static_cast<int>(i + 1)));
+    }
+    constexpr std::array stemNames{"DRUMS", "BASS", "OTHER", "VOCALS"};
+    for (std::size_t i = 0; i < stemButtons.size(); ++i) {
+        const juce::String stem = "[Channel" + juce::String(static_cast<int>(deckIndex + 1)) + "_Stem" +
+                juce::String(static_cast<int>(i + 1)) + "]";
+        add(stemButtons[i], stem, "mute", juce::String(stemNames[i]) + " ON/OFF");
+        add(stemVolumes[i], stem, "volume", juce::String(stemNames[i]) + " VOLUME");
+        add(stemFx[i], "[QuickEffectRack1_" + stem + "]", "enabled", juce::String(stemNames[i]) + " FX");
+    }
+}
+
 void DeckPanel::setSelectedLabel(std::optional<std::pair<crate::MarkLabel::Kind, int>> label) {
     if (selectedLabel != label) {
         selectedLabel = label;
@@ -1600,6 +1636,16 @@ MainComponent::MainComponent()
         addChildComponent(*gridTools[i]);
     }
     addChildComponent(cuePanel);
+    addChildComponent(learnOverlay);
+    learnOverlay.getTargets = [this] { return learnTargets(); };
+    learnOverlay.onDone = [this] { endLearn(); };
+    learnOverlay.onShowLinks = [this] { showLearnedLinks(&learnOverlay); };
+    learnOverlay.onPick = [this](const LearnTarget& target) {
+        if (!midiLearn) return;
+        midiLearn->startLearning(target);
+        learnOverlay.setMessage("Now press or move the control on your controller for:  " + target.label +
+                        "   (Esc to stop)", juce::Colour(0xff7dd3fc), target.component);
+    };
     addAndMakeVisible(savedStrip);
     addAndMakeVisible(suggestedStrip);
     library.onMixesChanged = [this] {
@@ -2428,6 +2474,10 @@ void MainComponent::highlightCueSelection() {
 }
 
 bool MainComponent::keyPressed(const juce::KeyPress& key) {
+    if (key == juce::KeyPress::escapeKey && learnOverlay.isVisible()) {
+        endLearn();
+        return true;
+    }
     if (key == juce::KeyPress::escapeKey && cuePanel.isVisible()) {
         hideCuePanel();
         return true;
@@ -2679,6 +2729,10 @@ void MainComponent::resized() {
     }
     savedStrip.toFront(false);
     suggestedStrip.toFront(false);
+    if (learnOverlay.isVisible()) {
+        learnOverlay.setBounds(getLocalBounds());
+        learnOverlay.toFront(false);
+    }
 }
 
 //==============================================================================
@@ -2712,7 +2766,163 @@ void MainComponent::setUpControllers() {
     };
     hooks.isAutoDjOn = [this] { return !autoDj.queue.empty() || autoDj.preloaded >= 0 || autoDj.fading; };
     controlSurface = std::make_unique<mixxx::ControlSurface>(mixer, std::move(hooks));
+    midiLearn = std::make_unique<MidiLearn>(*controlSurface,
+            juce::File::getSpecialLocation(juce::File::userApplicationDataDirectory)
+                    .getChildFile("Application Support/Spin Deck JUCE/Learned Controls.json"));
+    midiLearn->onLearned = [this](const LearnedLink& link) {
+        learnOverlay.setMessage(juce::String::fromUTF8("LINKED \xE2\x9C\x93  ") + link.describe() +
+                        "   Click another control, or DONE.", crate::green, nullptr);
+        learnOverlay.setLinkCount(static_cast<int>(midiLearn->links().size()));
+    };
     refreshControllers();
+}
+
+std::vector<LearnTarget> MainComponent::learnTargets() {
+    std::vector<LearnTarget> targets;
+    // Visible all the way up to this window.
+    const auto shown = [this](const juce::Component* c) {
+        for (; c != nullptr && c != this; c = c->getParentComponent()) {
+            if (!c->isVisible()) return false;
+        }
+        return c == this;
+    };
+    for (auto& panel : panels) {
+        if (shown(panel.get())) panel->addLearnTargets(targets);
+    }
+    if (shown(&mixerView)) mixerView.addLearnTargets(targets);
+    if (shown(&echoView)) echoView.addLearnTargets(targets);
+    targets.erase(std::remove_if(targets.begin(), targets.end(),
+            [&](const auto& t) { return t.component == nullptr || !shown(t.component) || t.component->getWidth() <= 0; }),
+            targets.end());
+    return targets;
+}
+
+void MainComponent::startLearn() {
+    if (!midiLearn) return;
+    learnOverlay.setLinkCount(static_cast<int>(midiLearn->links().size()));
+    learnOverlay.setMessage("LEARN: click a button, knob or fader to link it to your controller.", crate::text, nullptr);
+    learnOverlay.setBounds(getLocalBounds());
+    learnOverlay.setVisible(true);
+    learnOverlay.toFront(true);
+    midiLearn->refreshDevices();
+}
+
+void MainComponent::endLearn() {
+    if (midiLearn) midiLearn->stopLearning();
+    learnOverlay.setVisible(false);
+}
+
+void MainComponent::showLearnedLinks(juce::Component* target) {
+    if (!midiLearn) return;
+    juce::PopupMenu menu;
+    const auto& links = midiLearn->links();
+    if (links.empty()) {
+        menu.addItem("No learned controls yet", false, false, [] {});
+    } else {
+        menu.addSectionHeader("Click one to remove it");
+        for (std::size_t i = 0; i < links.size(); ++i) {
+            menu.addItem(links[i].describe(), [this, i] {
+                midiLearn->removeLink(i);
+                learnOverlay.setLinkCount(static_cast<int>(midiLearn->links().size()));
+                showToast("LINK REMOVED");
+            });
+        }
+        menu.addSeparator();
+        menu.addItem("Remove all learned controls", [this] {
+            midiLearn->clearLinks();
+            learnOverlay.setLinkCount(0);
+            showToast("LEARNED CONTROLS CLEARED");
+        });
+    }
+    menu.showMenuAsync(juce::PopupMenu::Options{}.withTargetComponent(target));
+}
+
+LearnOverlay::LearnOverlay() {
+    setWantsKeyboardFocus(false);
+    done.onClick = [this] { if (onDone) onDone(); };
+    linksButton.onClick = [this] { if (onShowLinks) onShowLinks(); };
+    for (auto* button : {&done, &linksButton}) {
+        button->getProperties().set("fontSize", 12.0f);
+        addAndMakeVisible(*button);
+    }
+    done.setColour(juce::TextButton::buttonColourId, crate::green);
+    done.setColour(juce::TextButton::textColourOffId, crate::ink);
+}
+
+void LearnOverlay::setMessage(const juce::String& text, juce::Colour colour, const juce::Component* chosen) {
+    message = text;
+    messageColour = colour;
+    picked = chosen;
+    repaint();
+}
+
+void LearnOverlay::setLinkCount(int count) {
+    linksButton.setButtonText("LINKS (" + juce::String(count) + ")");
+}
+
+juce::Rectangle<int> LearnOverlay::areaOf(const juce::Component& c) const {
+    return getLocalArea(nullptr, c.getScreenBounds());
+}
+
+std::optional<LearnTarget> LearnOverlay::targetAt(juce::Point<int> point) const {
+    if (!getTargets) return std::nullopt;
+    for (const auto& target : getTargets()) {
+        if (areaOf(*target.component).contains(point)) return target;
+    }
+    return std::nullopt;
+}
+
+void LearnOverlay::paint(juce::Graphics& g) {
+    g.fillAll(juce::Colours::black.withAlpha(0.35f));
+    if (getTargets) {
+        for (const auto& target : getTargets()) {
+            const auto r = areaOf(*target.component).toFloat().expanded(1.5f);
+            const bool isPicked = target.component == picked;
+            const bool isHovered = target.component == hovered;
+            if (isPicked || isHovered) {
+                g.setColour((isPicked ? crate::green : juce::Colour(0xff38bdf8)).withAlpha(0.25f));
+                g.fillRoundedRectangle(r, 4.0f);
+            }
+            g.setColour(isPicked ? crate::green : juce::Colour(0xff38bdf8).withAlpha(isHovered ? 1.0f : 0.55f));
+            g.drawRoundedRectangle(r, 4.0f, isPicked || isHovered ? 2.0f : 1.0f);
+        }
+    }
+    g.setColour(juce::Colour(0xf01a1d22));
+    g.fillRoundedRectangle(bar.toFloat(), 8.0f);
+    g.setColour(juce::Colour(0xff38bdf8));
+    g.drawRoundedRectangle(bar.toFloat(), 8.0f, 1.5f);
+    g.setColour(messageColour);
+    g.setFont(juce::FontOptions(14.0f, juce::Font::bold));
+    g.drawFittedText(message, bar.reduced(14, 0).withTrimmedRight(200), juce::Justification::centredLeft, 2);
+}
+
+void LearnOverlay::resized() {
+    bar = juce::Rectangle<int>(0, 0, juce::jmin(getWidth() - 40, 900), 46).withCentre({getWidth() / 2, 0}).withY(36);
+    auto buttons = bar.reduced(8, 8);
+    done.setBounds(buttons.removeFromRight(80));
+    buttons.removeFromRight(6);
+    linksButton.setBounds(buttons.removeFromRight(100));
+}
+
+void LearnOverlay::mouseMove(const juce::MouseEvent& event) {
+    const auto target = targetAt(event.getPosition());
+    const juce::Component* now = target ? target->component : nullptr;
+    if (now != hovered) {
+        hovered = now;
+        repaint();
+    }
+}
+
+void LearnOverlay::mouseExit(const juce::MouseEvent&) {
+    hovered = nullptr;
+    repaint();
+}
+
+void LearnOverlay::mouseDown(const juce::MouseEvent& event) {
+    if (bar.contains(event.getPosition())) return;
+    if (const auto target = targetAt(event.getPosition())) {
+        if (onPick) onPick(*target);
+    }
 }
 
 juce::var MainComponent::controllerChoices() const {
@@ -2745,6 +2955,7 @@ void MainComponent::refreshControllers() {
         if (!devices.contains(controllerFailures[i])) controllerFailures.remove(i); // try again when plugged back in
     }
     lastMidiDevices = devices;
+    if (midiLearn) midiLearn->refreshDevices();
 }
 
 void MainComponent::startController(const juce::String& device, const juce::File& mappingFile) {
@@ -2785,8 +2996,17 @@ void MainComponent::chooseControllerMapping(const juce::String& device, const ju
 juce::PopupMenu MainComponent::controllersMenu() {
     juce::PopupMenu menu;
     const auto devices = juce::MidiInput::getAvailableDevices();
+    const auto addLearn = [this](juce::PopupMenu& m) {
+        m.addSeparator();
+        m.addItem("Learn a control... (click a control, then move it on your controller)", true, false,
+                [this] { startLearn(); });
+        const int count = midiLearn ? static_cast<int>(midiLearn->links().size()) : 0;
+        m.addItem("Learned controls (" + juce::String(count) + ")...", count > 0, false,
+                [this] { showLearnedLinks(&audioSettings); });
+    };
     if (devices.isEmpty()) {
         menu.addItem("No MIDI controllers plugged in", false, false, [] {});
+        addLearn(menu);
         return menu;
     }
     const auto mappings = mixxx::listMappings();
@@ -2830,6 +3050,7 @@ juce::PopupMenu MainComponent::controllersMenu() {
         const bool running = std::any_of(controllers.begin(), controllers.end(), [&](const auto& c) { return c->deviceName() == name; });
         menu.addSubMenu(name + (running ? juce::String::fromUTF8("  \xE2\x97\x8F") : juce::String{}), sub);
     }
+    addLearn(menu);
     return menu;
 }
 

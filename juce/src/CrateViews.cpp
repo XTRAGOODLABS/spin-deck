@@ -666,6 +666,34 @@ void crate::paintMarkerStrip(juce::Graphics& g, juce::Rectangle<int> strip, cons
     }
 }
 
+void CrateMixer::addLearnTargets(std::vector<LearnTarget>& targets) {
+    constexpr std::array bands{"HIGH", "MID", "LOW"};
+    for (std::size_t d = 0; d < faders.size(); ++d) {
+        const juce::String channel = "[Channel" + juce::String(static_cast<int>(d + 1)) + "]";
+        const juce::String deck = "Deck " + juce::String(static_cast<int>(d + 1)) + " ";
+        targets.push_back({&faders[d], channel, "volume", deck + "VOLUME"});
+        targets.push_back({&filters[d], "[QuickEffectRack1_" + channel + "]", "super1", deck + "FILTER"});
+        targets.push_back({&cues[d], channel, "pfl", deck + "HEADPHONE CUE"});
+        for (std::size_t band = 0; band < 3; ++band) {
+            // On screen the knobs run high, mid, low; Mixxx numbers them low (1) to high (3).
+            targets.push_back({&eq[d][band], "[EqualizerRack1_" + channel + "_Effect1]",
+                    "parameter" + juce::String(static_cast<int>(3 - band)), deck + "EQ " + bands[band]});
+        }
+    }
+    targets.push_back({&crossfade, "[Master]", "crossfader", "CROSSFADER"});
+    targets.push_back({&master, "[Master]", "gain", "MASTER VOLUME"});
+    targets.push_back({&blend, "[Master]", "headMix", "HEADPHONE MIX"});
+    targets.push_back({&booth, "[Master]", "booth_gain", "BOOTH VOLUME"});
+}
+
+void CrateEcho::addLearnTargets(std::vector<LearnTarget>& targets) {
+    for (std::size_t d = 0; d < engaged.size(); ++d) {
+        targets.push_back({&engaged[d], "[EffectRack1_EffectUnit" + juce::String(static_cast<int>(d + 1)) + "]", "enabled",
+                "Deck " + juce::String(static_cast<int>(d + 1)) + " FX ON"});
+    }
+    targets.push_back({&depth, "[EffectRack1_EffectUnit1]", "mix", "FX DEPTH"});
+}
+
 CrateMixer::CrateMixer(FourDeckMixer& source) : mixer(source) {
     using Control = FourDeckMixer::ChannelControl;
     const auto knob = [](juce::Slider& slider, const juce::String& title) {
