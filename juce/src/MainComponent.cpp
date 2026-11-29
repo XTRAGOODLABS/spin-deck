@@ -2765,6 +2765,7 @@ void MainComponent::setUpControllers() {
         else if (!autoDj.queue.empty()) autoDj.queue.pop_front();
     };
     hooks.isAutoDjOn = [this] { return !autoDj.queue.empty() || autoDj.preloaded >= 0 || autoDj.fading; };
+    hooks.saveGoodMix = [this](std::size_t deck) { if (mixerView.onSaveMix) mixerView.onSaveMix(deck); };
     controlSurface = std::make_unique<mixxx::ControlSurface>(mixer, std::move(hooks));
     midiLearn = std::make_unique<MidiLearn>(*controlSurface,
             juce::File::getSpecialLocation(juce::File::userApplicationDataDirectory)

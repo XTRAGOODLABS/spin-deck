@@ -674,6 +674,7 @@ void CrateMixer::addLearnTargets(std::vector<LearnTarget>& targets) {
         targets.push_back({&faders[d], channel, "volume", deck + "VOLUME"});
         targets.push_back({&filters[d], "[QuickEffectRack1_" + channel + "]", "super1", deck + "FILTER"});
         targets.push_back({&cues[d], channel, "pfl", deck + "HEADPHONE CUE"});
+        targets.push_back({&stars[d], channel, "goodmix_save", deck + "GOOD MIX STAR"});
         for (std::size_t band = 0; band < 3; ++band) {
             // On screen the knobs run high, mid, low; Mixxx numbers them low (1) to high (3).
             targets.push_back({&eq[d][band], "[EqualizerRack1_" + channel + "_Effect1]",

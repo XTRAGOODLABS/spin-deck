@@ -703,6 +703,8 @@ bool ControlSurface::setDeck(std::size_t deck, const juce::String& key, double v
     if (key == "beats_translate_later") { if (on) engine.shiftGrid(0.01); return true; }
     if (key == "beats_adjust_slower") { if (on) engine.nudgeGridTempo(-0.01); return true; }
     if (key == "beats_adjust_faster") { if (on) engine.nudgeGridTempo(0.01); return true; }
+    // Spin Deck's own: the GOOD MIX star for this deck.
+    if (key == "goodmix_save") { if (on && hooks.saveGoodMix) hooks.saveGoodMix(deck); return true; }
     if (key == "LoadSelectedTrack") { if (on && hooks.load) hooks.load(deck, false); return true; }
     if (key == "LoadSelectedTrackAndPlay") { if (on && hooks.load) hooks.load(deck, true); return true; }
     if (key == "eject") { if (on && hooks.eject) hooks.eject(deck); return true; }

@@ -49,6 +49,7 @@ class ControlSurface {
         std::function<void()> autoDjFadeNow;
         std::function<void()> autoDjSkip;
         std::function<bool()> isAutoDjOn;
+        std::function<void(std::size_t deck)> saveGoodMix; // the deck that was just mixed into
     };
 
     ControlSurface(FourDeckMixer& mixer, Hooks hooks);
